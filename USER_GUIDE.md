@@ -206,6 +206,25 @@ rgit config --global github.token ghp_xxx    # stored in ~/.rgitconfig
 
 SSH is not supported. Treat the token like a password: do not commit `.rgitconfig`.
 
+### Connecting a repository to GitHub
+
+A repository you started with `rgit init` has no remote. Create an **empty** repository on GitHub (no README, licence or `.gitignore`, so the first push is a plain fast-forward), then:
+
+```bash
+rgit remote add origin https://github.com/<you>/<repo>.git   # name it origin
+rgit remote -v                                               # origin <url> (fetch) / (push)
+rgit push -u origin main                                     # publish main and track it
+```
+
+When the repository moves or is renamed, or you switch accounts, point `origin` at the new URL; your branches and their upstreams stay as they are:
+
+```bash
+rgit remote set-url origin https://github.com/<you>/<new-name>.git
+rgit remote get-url origin
+```
+
+A remote can also fetch from one place and push to others: `rgit remote set-url --push origin <url>` sets the push URL, `set-url --add --push` adds more, and `rgit push` then pushes to each of them in turn, as git does. See [`rgit remote`](#rgit-remote).
+
 ---
 
 
@@ -3831,12 +3850,41 @@ Share work through a local path or through GitHub.
 
 Manage the remotes this repository knows.
 
-**Arguments and flags:** `[-v|--verbose]`, `add`, `remove`/`rm`, `rename`, `get-url`, `set-url`, `show`
+**Syntax:**
 
-Manages tracked remotes, URLs, fetch refspecs, and remote-tracking references.
+```text
+rgit remote [-v | --verbose]
+rgit remote add [-f] [-t <branch>]... [-m <branch>] [--tags | --no-tags] <name> <url>
+rgit remote set-url [--push] <name> <newurl> [<oldurl>]
+rgit remote set-url --add [--push] <name> <newurl>
+rgit remote set-url --delete [--push] <name> <url>
+rgit remote get-url [--push] [--all] <name>
+rgit remote rename <old> <new>
+rgit remote remove <name>            (or rm)
+rgit remote show <name>
+```
+
+Remotes live in `.git/config` as `[remote "<name>"]` sections, the same as git's, so real git sees the same remotes.
+
+- **List.** `rgit remote` prints the names; `-v` adds `<name>	<url> (fetch)` for the first fetch URL and a `(push)` line for every push URL.
+- **`add <name> <url>`** writes `remote.<name>.url` and the fetch refspec `+refs/heads/*:refs/remotes/<name>/*`. The URL can be a path, a bundle, `https://...` or GitHub's `owner/repo`. It is not contacted unless you ask:
+  - `-f` / `--fetch` runs `rgit fetch <name>` right away (`Updating <name>` first). If that fails, the remote stays configured and the command exits 1 with `error: Could not fetch <name>`, as in git.
+  - `-t <branch>` / `--track` (repeatable) writes one refspec per branch (`+refs/heads/<branch>:refs/remotes/<name>/<branch>`), so a plain `rgit fetch <name>` brings only those branches. A branch named on the command line (`rgit fetch <name> other`) is still fetched.
+  - `-m <branch>` / `--master` points `refs/remotes/<name>/HEAD` at `<name>/<branch>`, even before anything is fetched.
+  - `--tags` / `--no-tags` store `remote.<name>.tagOpt`, so fetches from that remote bring every tag or none without the flag (tags come over HTTPS only).
+  - An existing name fails with `error: remote <name> already exists.` (exit 3); an invalid one with `fatal: '<name>' is not a valid remote name` (exit 128).
+- **`set-url <name> <newurl>`** replaces the remote's URL. `--push` works on `remote.<name>.pushurl` instead (where `rgit push` sends; without one it uses the fetch URLs).
+  - With `<oldurl>`, a regular expression, only the URL matching it is replaced (`fatal: No such URL found: <oldurl>` when none does). Without it, a remote with several URLs is refused (`could not set ...`), so you have to say which one.
+  - `--add` appends `<newurl>` to the existing URLs.
+  - `--delete` removes every URL matching the regular expression given as `<url>`; it refuses to remove the last fetch URL (`fatal: Will not delete all non-push URLs`).
+  - An unknown remote fails with `error: No such remote '<name>'` (exit 2).
+- **`get-url <name>`** prints the first fetch URL; `--push` the first push URL (the fetch URL when no `pushurl` is set); `--all` every one of them.
+- **`rename`** renames the section, the remote-tracking branches and `branch.*.remote`; **`remove`** deletes the section, its remote-tracking branches and the upstream settings that used it; **`show`** prints the URLs, the HEAD branch and the remote branches (from the last fetch; nothing is contacted).
+
+With several URLs, `fetch`, `pull` and `ls-remote` use the first fetch URL, and `push` pushes to every push URL in turn (one failing does not stop the others; the command then fails).
 
 <details>
-<summary>Options as printed by <code>rgit remote -h</code></summary>
+<summary>Options as printed by <code>rgit remote -h</code>, <code>rgit remote add -h</code> and <code>rgit remote set-url -h</code></summary>
 
 ```text
 Subcommands supported by the `remote` command for managing tracking repositories
@@ -3844,17 +3892,52 @@ Subcommands supported by the `remote` command for managing tracking repositories
 Usage: rgit remote [OPTIONS] [COMMAND]
 
 Commands:
-  add      
-  remove   
-  rm       
-  rename   
-  get-url  
-  set-url  
-  show     
+  add      Add a remote named <name> for the repository at <url>
+  remove   Remove the remote, its remote-tracking branches and its config
+  rm       Same as `remove`
+  rename   Rename a remote and its remote-tracking branches
+  get-url  Print the URL(s) of a remote
+  set-url  Change, add or delete URLs of a remote
+  show     Show a remote's URLs, HEAD branch and remote branches
 
 Options:
-  -v, --verbose  
+  -v, --verbose  Show each remote's fetch and push URLs after its name
   -h, --help     Print help
+```
+
+```text
+Add a remote named <name> for the repository at <url>
+
+Usage: rgit remote add [OPTIONS] <NAME> <URL>
+
+Arguments:
+  <NAME>  
+  <URL>   
+
+Options:
+  -f, --fetch            Run `rgit fetch <name>` right after the remote is set up
+  -t, --track <branch>   Track only <branch> instead of every branch (repeatable)
+  -m, --master <branch>  Point refs/remotes/<name>/HEAD at <branch>
+      --tags             Always fetch every tag from this remote (remote.<name>.tagOpt = --tags)
+      --no-tags          Never fetch tags from this remote (remote.<name>.tagOpt = --no-tags)
+  -h, --help             Print help
+```
+
+```text
+Change, add or delete URLs of a remote
+
+Usage: rgit remote set-url [OPTIONS] <NAME> <NEW_URL> [OLD_URL]
+
+Arguments:
+  <NAME>     
+  <NEW_URL>  
+  [OLD_URL]  Replace only the URL matching this regex
+
+Options:
+      --push    Change push URLs (remote.<name>.pushurl) instead of fetch URLs
+      --add     Add <newurl> next to the existing URLs
+      --delete  Delete every URL matching the regex <newurl>
+  -h, --help    Print help
 ```
 
 </details>
@@ -3864,9 +3947,29 @@ Options:
 ```bash
 rgit remote -v
 rgit remote add backup ../repo
+rgit remote add -f -t main upstream ../repo      # fetch now, only main
 rgit remote show origin
 rgit remote rename backup old
 rgit remote remove old
+```
+
+**Connecting to GitHub** (a repository made with `rgit init`, and an empty GitHub repository):
+
+```bash
+rgit remote add origin https://github.com/you/project.git
+rgit push -u origin main
+rgit remote set-url origin https://github.com/you/renamed-project.git   # after a rename on GitHub
+rgit remote get-url origin
+```
+
+**Push to two places at once:**
+
+```bash
+rgit remote set-url --add --push origin https://github.com/you/project.git
+rgit remote set-url --add --push origin ../backup-hub
+rgit remote -v                                    # one (fetch) line, two (push) lines
+rgit push origin main                             # To https://github.com/... then To ../backup-hub
+rgit remote set-url --delete --push origin backup # stop pushing to the backup
 ```
 
 
@@ -3878,7 +3981,9 @@ Download new commits from a remote.
 
 Walks remote commit graphs, downloads missing objects, updates remote-tracking refs (`refs/remotes/<remote>/<branch>`), and writes `FETCH_HEAD`.
 
-Over HTTPS, tags come along as in git: by default the new tags that point at something you have after the fetch, with `--tags` every tag, with `--no-tags` none. A tag you already have is never changed; `--tags` reports a tag that moved on the remote as `would clobber existing tag`.
+Over HTTPS, tags come along as in git: by default the new tags that point at something you have after the fetch, with `--tags` every tag, with `--no-tags` none. A tag you already have is never changed; `--tags` reports a tag that moved on the remote as `would clobber existing tag`. Without either flag, the remote's `remote.<name>.tagOpt` decides (`rgit remote add --tags` / `--no-tags` sets it).
+
+Without `<branch>`, the branches fetched are the ones the remote's fetch refspecs (`remote.<name>.fetch`) cover: every branch for the default `+refs/heads/*:refs/remotes/<name>/*`, only the tracked ones after `rgit remote add -t`. A remote with several URLs is fetched from the first one.
 
 <details>
 <summary>Options as printed by <code>rgit fetch -h</code></summary>
@@ -3914,6 +4019,8 @@ Upload commits to a remote.
 **Arguments and flags:** [<remote>] [<branch>] `-f|--force`, `-u|--set-upstream`
 
 Computes missing objects, transfers blobs/trees/commits, enforces fast-forward checks, and updates remote references.
+
+A named remote is pushed to at its push URL (`remote.<name>.pushurl`, else its `url`). With several push URLs (`rgit remote set-url --add --push`), it pushes to each in turn, printing a `To <url>` block for each; if one fails the others are still tried and the command fails. `-u` records the upstream once.
 
 <details>
 <summary>Options as printed by <code>rgit push -h</code></summary>
@@ -6000,6 +6107,16 @@ rgit fetch                             # later: see what changed there
 rgit pull                              # fetch + merge into the current branch
 ```
 
+## Publish an existing repository on GitHub
+
+Create an empty repository on GitHub, then:
+
+```bash
+rgit remote add origin https://github.com/you/project.git
+rgit push -u origin main                   # logs in with GITHUB_TOKEN, else the credential helper
+rgit remote set-url origin https://github.com/you/new-name.git   # later, if the repository moves
+```
+
 ## Send a change as a patch
 
 ```bash
@@ -6094,6 +6211,7 @@ rgit aims for git's behaviour and output, but some things are different or missi
 - **Merge strategies.** `ort` (and `recursive`, which runs ort) and `ours`; `-X ours|theirs`. No octopus merges, no `resolve`/`octopus`/`subtree` strategies.
 - **`merge-tree`** does not detect renames.
 - **Renames** are detected by default in `diff`, `log`, `show`, `whatchanged` and `status`; opt-in (`-M`, `-C`) for the plumbing diffs and `fast-export`.
+- **`remote add --mirror`** is not supported, and fetch refspecs are only read for which branches to fetch: every branch still lands in `refs/remotes/<name>/<branch>`, whatever destination the refspec names.
 - **`remote rename`** moves loose remote-tracking branches; ones already packed into `packed-refs` keep the old remote name.
 - **`rev-parse --abbrev-ref origin/HEAD`** prints `main`; git prints `origin/main`.
 - **Piping into a program that closes early** (for example `rgit status | head -3`) can end with a Rust "Broken pipe" panic message instead of exiting quietly. Output before it is correct.

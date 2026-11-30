@@ -9,6 +9,7 @@ use crate::remote::remote::types::RemoteAction;
 // Used by command/helper: `cli::handle_commands` and `dispatch_remote`
 #[derive(clap::Args, Debug)]
 pub struct RemoteArgs {
+    /// Show each remote's fetch and push URLs after its name
     #[arg(short = 'v', long = "verbose")]
     verbose: bool,
     #[command(subcommand)]

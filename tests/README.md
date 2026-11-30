@@ -7,7 +7,7 @@ cargo test                  # unit tests (in the rgit binary) + snapshot scenari
 cargo test --test cli merge # only scenarios whose name contains "merge"
 ```
 
-Today: 95 unit tests, 137 scenarios (140 `.snap` files in `tests/cli/scenarios/snapshots/`) and 18 HTTP tests against real git.
+Today: 103 unit tests, 140 scenarios (143 `.snap` files in `tests/cli/scenarios/snapshots/`) and 19 HTTP tests against real git.
 
 ## `tests/cli/`: end-to-end scenarios
 
@@ -33,7 +33,7 @@ Scenarios run on Linux and Windows. Snapshots in this repository use CRLF line e
 
 - `smart_http_fetch.rs`: clone and fetch over protocol v2 and v0, with a login, an empty repository, negotiation past many local commits, unrelated histories.
 - `smart_http_push.rs`: fast-forwards, new branches, annotated tags, deletions, rejected and forced updates, a refusing server hook, a login.
-- `smart_http_tags.rs`: tag auto-follow, `--tags`, `--no-tags`, moved tags.
+- `smart_http_tags.rs`: tag auto-follow, `--tags`, `--no-tags`, moved tags, and `remote add --tags`/`--no-tags`/`-t` (tagOpt and tracked branches).
 - `ls_remote_parity.rs`: `rgit ls-remote` output byte for byte against `git ls-remote`.
 - `http_server_tests.rs`: the server itself, with real git as the client.
 

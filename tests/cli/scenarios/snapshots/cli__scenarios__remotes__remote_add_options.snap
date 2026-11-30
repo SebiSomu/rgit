@@ -1,0 +1,139 @@
+---
+source: tests/cli/scenarios/remotes.rs
+expression: r.finish()
+---
+$ rgit init
+Initialized empty git repository in .git/
+$ write a.txt (4 bytes)
+$ write src/lib.txt (7 bytes)
+$ rgit add .
+Staged files to index (2 new).
+$ rgit commit -m 'first commit'
+[main (root-commit) <H1:7>] first commit
+ Author: Test Author <author@example.com>
+ 2 files changed, 2 insertions(+)
+ create mode 100644 a.txt
+ create mode 100644 src/lib.txt
+$ write a.txt (8 bytes)
+$ rgit commit -a -m 'second commit'
+[main <H2:7>] second commit
+ Author: Test Author <author@example.com>
+ 1 file changed, 1 insertion(+)
+$ write src/lib.txt (7 bytes)
+$ write b.txt (4 bytes)
+$ rgit add .
+Staged files to index (1 new, 1 modified, 1 unchanged).
+$ rgit commit -m 'third commit' -m 'With a body paragraph.'
+[main <H3:7>] third commit
+ Author: Test Author <author@example.com>
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+ create mode 100644 b.txt
+$ rgit branch dev
+$ rgit branch feature/x
+$ rgit tag v1
+$ write ../work/README (5 bytes)
+(../work) $ rgit init
+Initialized empty git repository in .git/
+(../work) $ rgit remote add -t main -t dev -m main origin ../repo
+$ cat ../work/.git/config
+[remote "origin"]
+	url = ../repo
+	fetch = +refs/heads/main:refs/remotes/origin/main
+	fetch = +refs/heads/dev:refs/remotes/origin/dev
+$ cat ../work/.git/refs/remotes/origin/HEAD
+ref: refs/remotes/origin/main
+(../work) $ rgit fetch
+From ../repo
+ * [new branch]      dev                  -> origin/dev
+ * [new branch]      main                 -> origin/main
+Receiving objects: 100% (13/13), done.
+(../work) $ rgit branch -a
+  remotes/origin/HEAD -> origin/main
+  remotes/origin/dev
+  remotes/origin/main
+(../work) $ rgit fetch origin feature/x
+From ../repo
+ * [new branch]      feature/x            -> origin/feature/x
+(../work) $ rgit branch -r
+  origin/HEAD -> origin/main
+  origin/dev
+  origin/feature/x
+  origin/main
+(../work) $ rgit remote add -f --no-tags up ../repo
+Updating up
+From ../repo
+ * [new branch]      dev                  -> up/dev
+ * [new branch]      feature/x            -> up/feature/x
+ * [new branch]      main                 -> up/main
+(../work) $ rgit remote add --tags all ../repo
+(../work) $ rgit config remote.up.tagOpt
+--no-tags
+(../work) $ rgit config remote.all.tagOpt
+--tags
+(../work) $ rgit remote add -f gone ../nowhere
+Updating gone
+[stderr]
+fatal: '../nowhere' does not exist
+error: Could not fetch gone
+[exit 1]
+(../work) $ rgit remote
+all
+gone
+origin
+up
+(../work) $ rgit remote add origin ../elsewhere
+[stderr]
+error: remote origin already exists.
+[exit 3]
+(../work) $ rgit remote add .bad x
+[stderr]
+fatal: '.bad' is not a valid remote name
+[exit 128]
+(../work) $ rgit remote add --tags --no-tags z x
+[stderr]
+error: the argument '--tags' cannot be used with '--no-tags'
+
+Usage: rgit remote add --tags <NAME> <URL>
+
+For more information, try '--help'.
+[exit 2]
+(../work) $ rgit remote -v
+all	../repo (fetch)
+all	../repo (push)
+gone	../nowhere (fetch)
+gone	../nowhere (push)
+origin	../repo (fetch)
+origin	../repo (push)
+up	../repo (fetch)
+up	../repo (push)
+
+==== final state ====
+HEAD: ref: refs/heads/main
+refs:
+  refs/heads/dev <H3>
+  refs/heads/feature/x <H3>
+  refs/heads/main <H3>
+  refs/tags/v1 <H3>
+git-dir entries:
+  COMMIT_EDITMSG
+index (ls-files -s):
+  100644 <H4> 0	a.txt
+  100644 <H5> 0	b.txt
+  100644 <H6> 0	src/lib.txt
+HEAD commit:
+  tree <H7>
+  parent <H2>
+  author Test Author <author@example.com> 1700000300 +0000
+  committer Test Committer <committer@example.com> 1700000300 +0000
+  
+  third commit
+  
+  With a body paragraph.
+worktree:
+  a.txt
+    | one
+    | two
+  b.txt
+    | bee
+  src/lib.txt
+    | lib v2

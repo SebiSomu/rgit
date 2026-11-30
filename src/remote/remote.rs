@@ -5,24 +5,28 @@ pub mod types;
 use anyhow::Result;
 use std::fs;
 use std::path::Path;
-use crate::core::config::{read_entries_from, write_entries_to, LOCAL_CONFIG_PATH};
 use crate::remote::remote::engine::{
     add_remote,
     get_remote_info,
-    get_remote_urls,
     list_remote_names,
     remote_exists,
+    remote_fetch_urls,
+    remote_push_urls,
     remove_remote,
     rename_remote,
+    set_remote_head_symref,
+    set_remote_url,
 };
-use crate::remote::remote::types::RemoteAction;
+use crate::remote::remote::types::{RemoteAction, RemoteAddOptions, SetUrlMode, SetUrlRequest};
 
 /// `rgit remote [-v | --verbose]`
-/// `rgit remote add <name> <url>`
+/// `rgit remote add [-f] [-t <branch>]... [-m <branch>] [--tags | --no-tags] <name> <url>`
 /// `rgit remote remove <name>` / `rm <name>`
 /// `rgit remote rename <old> <new>`
-/// `rgit remote get-url [--push] <name>`
-/// `rgit remote set-url <name> <newurl>`
+/// `rgit remote get-url [--push] [--all] <name>`
+/// `rgit remote set-url [--push] <name> <newurl> [<oldurl>]`
+/// `rgit remote set-url --add [--push] <name> <newurl>`
+/// `rgit remote set-url --delete [--push] <name> <url>`
 /// `rgit remote show <name>`
 ///
 /// Manages the set of tracked repositories (remotes) in `.git/config`.
@@ -32,26 +36,35 @@ use crate::remote::remote::types::RemoteAction;
 pub fn remote(verbose: bool, action: Option<RemoteAction>) -> Result<()> {
     match action {
         None => list_remotes(verbose),
-        Some(RemoteAction::Add { name, url }) => add_remote_cmd(&name, &url),
+        Some(RemoteAction::Add { fetch, track, master, tags, no_tags, name, url }) => {
+            let tag_opt = if tags {
+                Some("--tags".to_string())
+            } else if no_tags {
+                Some("--no-tags".to_string())
+            } else {
+                None
+            };
+            add_remote_cmd(&name, &url, &RemoteAddOptions { fetch, track, master, tag_opt })
+        }
         Some(RemoteAction::Remove { name }) | Some(RemoteAction::Rm { name }) => remove_remote_cmd(&name),
         Some(RemoteAction::Rename { old_name, new_name }) => rename_remote_cmd(&old_name, &new_name),
-        Some(RemoteAction::GetUrl { push, name }) => get_url_cmd(&name, push),
-        Some(RemoteAction::SetUrl { name, new_url }) => set_url_cmd(&name, &new_url),
+        Some(RemoteAction::GetUrl { push, all, name }) => get_url_cmd(&name, push, all),
+        Some(RemoteAction::SetUrl { push, add, delete, name, new_url, old_url }) => set_url_cmd(push, add, delete, name, new_url, old_url),
         Some(RemoteAction::Show { name }) => show_remote_cmd(&name),
     }
 }
 
-/// Lists all configured remote names, or verbose URLs if `verbose` is true.
+/// Lists all configured remote names; with `verbose`, git's `<name>\t<url> (fetch)` line for
+/// the first fetch URL and a `(push)` line for every push URL.
 fn list_remotes(verbose: bool) -> Result<()> {
     let remotes = list_remote_names()?;
 
     for name in &remotes {
         if verbose {
-            let (fetch_url, push_url) = get_remote_urls(name)?;
-            if let Some(ref url) = fetch_url {
+            if let Some(url) = remote_fetch_urls(name)?.first() {
                 println!("{}\t{} (fetch)", name, url);
             }
-            if let Some(ref url) = push_url {
+            for url in remote_push_urls(name)? {
                 println!("{}\t{} (push)", name, url);
             }
         } else {
@@ -62,9 +75,26 @@ fn list_remotes(verbose: bool) -> Result<()> {
     Ok(())
 }
 
-/// Adds a new remote entry to the repository config.
-fn add_remote_cmd(name: &str, url: &str) -> Result<()> {
-    add_remote(name, url)?;
+/// Adds a new remote entry to the repository config, then fetches it (`-f`) and sets its
+/// HEAD (`-m`), in git's order and with git's messages and exit codes (3 when the remote
+/// exists, 1 when the fetch fails; the remote stays configured then, as in git).
+fn add_remote_cmd(name: &str, url: &str, opts: &RemoteAddOptions) -> Result<()> {
+    if remote_exists(name)? {
+        crate::ui::die(3, &format!("error: remote {} already exists.", name));
+    }
+    if let Err(e) = add_remote(name, url, opts) {
+        crate::ui::die(128, &e.to_string());
+    }
+    if opts.fetch {
+        println!("Updating {}", name);
+        if let Err(e) = crate::remote::fetch::fetch(Some(name.to_string()), None) {
+            eprintln!("{}", e);
+            crate::ui::die(1, &format!("error: Could not fetch {}", name));
+        }
+    }
+    if let Some(master) = &opts.master {
+        set_remote_head_symref(name, master)?;
+    }
     Ok(())
 }
 
@@ -80,52 +110,50 @@ fn rename_remote_cmd(old_name: &str, new_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Retrieves the fetch or push URL for a specified remote.
-fn get_url_cmd(name: &str, push: bool) -> Result<()> {
+/// Prints the first fetch URL of a remote, the first push URL with `--push`, or all of them
+/// with `--all`. A remote without any URL prints its own name, as git does.
+fn get_url_cmd(name: &str, push: bool, all: bool) -> Result<()> {
     if !remote_exists(name)? {
-        anyhow::bail!("fatal: No such remote '{}'", name);
+        crate::ui::die(2, &format!("error: No such remote '{}'", name));
     }
 
-    let (fetch_url, push_url) = get_remote_urls(name)?;
-    let url = if push {
-        push_url.or(fetch_url)
-    } else {
-        fetch_url
-    };
-
-    match url {
-        Some(u) => {
-            println!("{}", u);
-            Ok(())
-        }
-        None => anyhow::bail!("fatal: No URL found for remote '{}'", name),
+    let mut urls = if push { remote_push_urls(name)? } else { remote_fetch_urls(name)? };
+    if urls.is_empty() {
+        urls.push(name.to_string());
     }
+    let shown = if all { urls.len() } else { 1 };
+    for url in urls.iter().take(shown) {
+        println!("{}", url);
+    }
+    Ok(())
 }
 
-/// Updates the URL for an existing remote in `.git/config`.
-fn set_url_cmd(name: &str, new_url: &str) -> Result<()> {
-    if !remote_exists(name)? {
-        anyhow::bail!("fatal: No such remote '{}'", name);
+/// Changes, adds (`--add`) or deletes (`--delete`) URLs of an existing remote, for fetching
+/// or (`--push`) pushing, with git's checks, messages and exit codes.
+fn set_url_cmd(push: bool, add: bool, delete: bool, name: String, new_url: String, old_url: Option<String>) -> Result<()> {
+    if (add || delete) && old_url.is_some() {
+        crate::ui::die_raw(
+            129,
+            "usage: rgit remote set-url [--push] <name> <newurl> [<oldurl>]\n   or: rgit remote set-url --add <name> <newurl>\n   or: rgit remote set-url --delete <name> <url>\n",
+        );
+    }
+    if add && delete {
+        crate::ui::die(128, "fatal: --add --delete doesn't make sense");
+    }
+    if !remote_exists(&name)? {
+        crate::ui::die(2, &format!("error: No such remote '{}'", name));
     }
 
-    let config_path = &crate::core::repo::path(LOCAL_CONFIG_PATH);
-    let mut entries = read_entries_from(config_path)?;
-    let url_key = format!("remote.{}.url", name);
-
-    let mut found = false;
-    for (k, v) in entries.iter_mut() {
-        if k == &url_key {
-            *v = new_url.to_string();
-            found = true;
-            break;
-        }
+    let mode = if add {
+        SetUrlMode::Add { new_url }
+    } else if delete {
+        SetUrlMode::Delete { pattern: new_url }
+    } else {
+        SetUrlMode::Replace { new_url, old_pattern: old_url }
+    };
+    if let Err(e) = set_remote_url(&SetUrlRequest { name, push, mode }) {
+        crate::ui::die(128, &e.to_string());
     }
-
-    if !found {
-        entries.push((url_key, new_url.to_string()));
-    }
-
-    write_entries_to(config_path, &entries)?;
     Ok(())
 }
 

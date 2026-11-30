@@ -1,0 +1,131 @@
+---
+source: tests/cli/scenarios/remotes.rs
+expression: r.finish()
+---
+$ rgit init
+Initialized empty git repository in .git/
+$ write a.txt (4 bytes)
+$ write src/lib.txt (7 bytes)
+$ rgit add .
+Staged files to index (2 new).
+$ rgit commit -m 'first commit'
+[main (root-commit) <H1:7>] first commit
+ Author: Test Author <author@example.com>
+ 2 files changed, 2 insertions(+)
+ create mode 100644 a.txt
+ create mode 100644 src/lib.txt
+$ write a.txt (8 bytes)
+$ rgit commit -a -m 'second commit'
+[main <H2:7>] second commit
+ Author: Test Author <author@example.com>
+ 1 file changed, 1 insertion(+)
+$ write src/lib.txt (7 bytes)
+$ write b.txt (4 bytes)
+$ rgit add .
+Staged files to index (1 new, 1 modified, 1 unchanged).
+$ rgit commit -m 'third commit' -m 'With a body paragraph.'
+[main <H3:7>] third commit
+ Author: Test Author <author@example.com>
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+ create mode 100644 b.txt
+$ rgit remote add origin ../a
+$ rgit remote set-url nope x
+[stderr]
+error: No such remote 'nope'
+[exit 2]
+$ rgit remote get-url nope
+[stderr]
+error: No such remote 'nope'
+[exit 2]
+$ rgit remote set-url --add origin ../c
+$ rgit remote set-url --add --push origin ../p1
+$ rgit remote set-url --add --push origin ../p2
+$ rgit remote -v
+origin	../a (fetch)
+origin	../p1 (push)
+origin	../p2 (push)
+$ rgit remote get-url origin
+../a
+$ rgit remote get-url --all origin
+../a
+../c
+$ rgit remote get-url --push origin
+../p1
+$ rgit remote get-url --push --all origin
+../p1
+../p2
+$ rgit remote set-url origin ../new
+[stderr]
+warning: remote.origin.url has multiple values
+fatal: could not set 'remote.origin.url' to '../new'
+[exit 128]
+$ rgit remote set-url origin ../b ../zzz
+[stderr]
+fatal: No such URL found: ../zzz
+[exit 128]
+$ rgit remote set-url origin ../b '\.\./a'
+$ rgit remote set-url origin ../x '['
+[stderr]
+fatal: Invalid old URL pattern: [
+[exit 128]
+$ rgit remote set-url --delete origin xyz
+[stderr]
+fatal: could not unset 'remote.origin.url'
+[exit 128]
+$ rgit remote set-url --delete origin '.*'
+[stderr]
+fatal: Will not delete all non-push URLs
+[exit 128]
+$ rgit remote set-url --delete origin '/c$'
+$ rgit remote set-url --delete --push origin '.*'
+$ rgit remote -v
+origin	../b (fetch)
+origin	../b (push)
+$ rgit remote set-url --push origin ../pp
+$ rgit remote -v
+origin	../b (fetch)
+origin	../pp (push)
+$ rgit remote set-url origin ../only
+$ cat .git/config
+[remote "origin"]
+	url = ../only
+	fetch = +refs/heads/*:refs/remotes/origin/*
+	pushurl = ../pp
+$ rgit remote set-url --add --delete origin x
+[stderr]
+fatal: --add --delete doesn't make sense
+[exit 128]
+$ rgit remote set-url --add origin x y
+[stderr]
+usage: rgit remote set-url [--push] <name> <newurl> [<oldurl>]
+   or: rgit remote set-url --add <name> <newurl>
+   or: rgit remote set-url --delete <name> <url>
+[exit 129]
+
+==== final state ====
+HEAD: ref: refs/heads/main
+refs:
+  refs/heads/main <H3>
+git-dir entries:
+  COMMIT_EDITMSG config
+index (ls-files -s):
+  100644 <H4> 0	a.txt
+  100644 <H5> 0	b.txt
+  100644 <H6> 0	src/lib.txt
+HEAD commit:
+  tree <H7>
+  parent <H2>
+  author Test Author <author@example.com> 1700000300 +0000
+  committer Test Committer <committer@example.com> 1700000300 +0000
+  
+  third commit
+  
+  With a body paragraph.
+worktree:
+  a.txt
+    | one
+    | two
+  b.txt
+    | bee
+  src/lib.txt
+    | lib v2

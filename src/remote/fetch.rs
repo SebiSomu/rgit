@@ -6,6 +6,7 @@ use anyhow::Result;
 use crate::remote::fetch::engine::{
     enumerate_objects_to_fetch,
     fetch_object_from_remote,
+    fetch_wants_branch,
     list_remote_refs,
     read_local_remote_tracking_ref,
     read_remote_head,
@@ -42,6 +43,7 @@ pub fn fetch_with_tags(remote: Option<String>, branch: Option<String>, tags: Tag
         }
     };
 
+    let tags = crate::remote::fetch::engine::effective_tag_mode(&remote_name, tags);
     let remote = resolve_remote(&remote_name)?;
     let remote_display = remote.display();
     let remote_git_dir = match remote.transport {
@@ -57,13 +59,10 @@ pub fn fetch_with_tags(remote: Option<String>, branch: Option<String>, tags: Tag
     };
 
     let remote_refs = list_remote_refs(&remote_git_dir)?;
-    let filtered_refs: Vec<_> = match &branch {
-        Some(b) => remote_refs
-            .into_iter()
-            .filter(|(name, _)| name == b)
-            .collect(),
-        None => remote_refs,
-    };
+    let filtered_refs: Vec<_> = remote_refs
+        .into_iter()
+        .filter(|(name, _)| fetch_wants_branch(&remote_name, branch.as_deref(), name))
+        .collect();
 
     if filtered_refs.is_empty() {
         println!("From {}", remote_display);
@@ -167,7 +166,7 @@ pub fn fetch_with_tags(remote: Option<String>, branch: Option<String>, tags: Tag
 fn fetch_from_bundle(path: &std::path::Path, remote_name: &str, remote_display: &str, branch: Option<&str>) -> Result<()> {
     let (header, bytes) = read_bundle(&path.to_string_lossy())?;
     check_bundle_prerequisites(&header)?;
-    let branches: Vec<(String, String)> = bundle_branches(&header).into_iter().filter(|(name, _)| branch.is_none_or(|b| b == name)).collect();
+    let branches: Vec<(String, String)> = bundle_branches(&header).into_iter().filter(|(name, _)| fetch_wants_branch(remote_name, branch, name)).collect();
 
     println!("From {}", remote_display);
     if branches.is_empty() {
@@ -254,7 +253,7 @@ fn fetch_from_smart_http(url: &str, remote_name: &str, remote_display: &str, bra
         .refs
         .iter()
         .filter_map(|r| Some((r.name.strip_prefix("refs/heads/")?.to_string(), r.oid.clone()?)))
-        .filter(|(name, _)| branch.is_none_or(|b| b == name))
+        .filter(|(name, _)| fetch_wants_branch(remote_name, branch, name))
         .collect();
 
     let shown = crate::remote::http::redact_url(remote_display);

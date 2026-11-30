@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use crate::core::config::{read_entries_from, write_entries_to, LOCAL_CONFIG_PATH};
 
-use crate::remote::remote::types::RemoteInfo;
+use crate::remote::remote::types::{RemoteAddOptions, RemoteInfo, SetUrlMode, SetUrlRequest};
 
 /// Validates whether a given string is an acceptable remote name.
 // Used by `add_remote` and `rename_remote`.
@@ -50,53 +50,153 @@ pub fn list_remote_names() -> Result<Vec<String>> {
     Ok(names.into_iter().collect())
 }
 
-/// Retrieves the configured fetch URL and push URL for a specified remote name.
-// Used by `remote` verbose listing and `remote show`.
-pub fn get_remote_urls(name: &str) -> Result<(Option<String>, Option<String>)> {
+/// Returns every value of `remote.<name>.<key>` (`url`, `pushurl`, `fetch`) in the order the
+/// repository's `.git/config` lists them; a remote can have several of each.
+// Used by `remote_fetch_urls`, `remote_push_urls`, `set_remote_url` and `fetch` (its refspecs).
+pub fn remote_config_values(name: &str, key: &str) -> Result<Vec<String>> {
     let config_path = &crate::core::repo::path(LOCAL_CONFIG_PATH);
-    let entries = read_entries_from(config_path)?;
-    let url_key = format!("remote.{}.url", name);
-    let push_key = format!("remote.{}.pushurl", name);
+    let full_key = format!("remote.{}.{}", name, key);
+    Ok(read_entries_from(config_path)?
+        .into_iter()
+        .filter(|(k, _)| *k == full_key)
+        .map(|(_, v)| v)
+        .collect())
+}
 
-    let mut fetch_url = None;
-    let mut push_url = None;
+/// The URLs a remote fetches from: every `remote.<name>.url` (git fetches from the first).
+// Used by `rgit remote get-url --all` and the fetch transport (`transport::first_fetch_url`).
+pub fn remote_fetch_urls(name: &str) -> Result<Vec<String>> {
+    remote_config_values(name, "url")
+}
 
-    for (k, v) in entries {
-        if k == url_key {
-            fetch_url = Some(v);
-        } else if k == push_key {
-            push_url = Some(v);
-        }
+/// The URLs a remote pushes to: every `remote.<name>.pushurl`, or the fetch URLs when there
+/// is none, as git does. `rgit push` pushes to each of them in turn.
+// Used by `rgit remote -v`, `rgit remote get-url --push` and `push` (`transport::resolve_push_remotes`).
+pub fn remote_push_urls(name: &str) -> Result<Vec<String>> {
+    let push = remote_config_values(name, "pushurl")?;
+    if push.is_empty() {
+        remote_fetch_urls(name)
+    } else {
+        Ok(push)
     }
+}
 
-    if push_url.is_none() {
-        push_url = fetch_url.clone();
-    }
-
+/// Retrieves the fetch URL and push URL of a remote: the first `url`, and the first
+/// `pushurl` (else that same first `url`), which is what git uses when one URL is wanted.
+// Used by `remote show` and `open`.
+pub fn get_remote_urls(name: &str) -> Result<(Option<String>, Option<String>)> {
+    let fetch_url = remote_fetch_urls(name)?.into_iter().next();
+    let push_url = remote_push_urls(name)?.into_iter().next();
     Ok((fetch_url, push_url))
 }
 
-/// Adds a new remote with its repository URL and default fetch refspec to `.git/config`.
+/// Adds a new remote: its URL, a fetch refspec per tracked branch (`-t`, else the
+/// `+refs/heads/*:refs/remotes/<name>/*` wildcard) and `tagOpt` (`--tags` / `--no-tags`).
+/// Fetching (`-f`) and the HEAD symref (`-m`) are left to the command, which runs them after.
 // Used by `rgit remote add`.
-pub fn add_remote(name: &str, url: &str) -> Result<()> {
+pub fn add_remote(name: &str, url: &str, opts: &RemoteAddOptions) -> Result<()> {
     if !is_valid_remote_name(name) {
         anyhow::bail!("fatal: '{}' is not a valid remote name", name);
     }
     if remote_exists(name)? {
-        anyhow::bail!("fatal: remote {} already exists.", name);
+        anyhow::bail!("error: remote {} already exists.", name);
     }
 
     let config_path = &crate::core::repo::path(LOCAL_CONFIG_PATH);
     let mut entries = read_entries_from(config_path)?;
 
     entries.push((format!("remote.{}.url", name), url.to_string()));
-    entries.push((
-        format!("remote.{}.fetch", name),
-        format!("+refs/heads/*:refs/remotes/{}/*", name),
-    ));
+    if opts.track.is_empty() {
+        entries.push((format!("remote.{}.fetch", name), format!("+refs/heads/*:refs/remotes/{}/*", name)));
+    } else {
+        for branch in &opts.track {
+            entries.push((format!("remote.{}.fetch", name), format!("+refs/heads/{}:refs/remotes/{}/{}", branch, name, branch)));
+        }
+    }
+    if let Some(tag_opt) = &opts.tag_opt {
+        entries.push((format!("remote.{}.tagOpt", name), tag_opt.clone()));
+    }
 
     write_entries_to(config_path, &entries)?;
     Ok(())
+}
+
+/// Points `refs/remotes/<name>/HEAD` at `refs/remotes/<name>/<branch>` (a symbolic ref), even
+/// before that branch is fetched, as `git remote add -m` does.
+// Used by `rgit remote add -m`.
+pub fn set_remote_head_symref(name: &str, branch: &str) -> Result<()> {
+    let path = crate::core::repo::path(format!(".git/refs/remotes/{}/HEAD", name));
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("Failed to create {}", parent.display()))?;
+    }
+    fs::write(&path, format!("ref: refs/remotes/{}/{}\n", name, branch))
+        .with_context(|| format!("Could not setup master '{}'", branch))?;
+    Ok(())
+}
+
+/// Changes the URLs of an existing remote the way `git remote set-url` does: replaces the
+/// only URL, or the one matching the regex `<oldurl>`; `--add` appends one; `--delete`
+/// removes every URL matching a regex but refuses to remove all fetch URLs. `--push` works on
+/// `pushurl` instead of `url`. Errors carry git's exact messages.
+// Used by `rgit remote set-url`.
+pub fn set_remote_url(req: &SetUrlRequest) -> Result<()> {
+    let key = if req.push { "pushurl" } else { "url" };
+    let full_key = format!("remote.{}.{}", req.name, key);
+    let config_path = &crate::core::repo::path(LOCAL_CONFIG_PATH);
+    let mut entries = read_entries_from(config_path)?;
+    let current = remote_config_values(&req.name, key)?;
+    let multiple = |new_url: &str| anyhow::anyhow!("warning: {} has multiple values\nfatal: could not set '{}' to '{}'", full_key, full_key, new_url);
+
+    match &req.mode {
+        SetUrlMode::Add { new_url } => {
+            // Right after the remote's last entry, so the section stays in one piece.
+            let at = entries.iter().rposition(|(k, _)| k.starts_with(&format!("remote.{}.", req.name))).map_or(entries.len(), |i| i + 1);
+            entries.insert(at, (format!("remote.{}.{}", req.name, key), new_url.clone()));
+        }
+        SetUrlMode::Replace { new_url, old_pattern: None } => {
+            if current.len() > 1 {
+                return Err(multiple(new_url));
+            }
+            match entries.iter_mut().find(|(k, _)| *k == full_key) {
+                Some(entry) => entry.1 = new_url.clone(),
+                None => entries.push((full_key.clone(), new_url.clone())),
+            }
+        }
+        SetUrlMode::Replace { new_url, old_pattern: Some(pattern) } => {
+            let re = compile_url_pattern(pattern)?;
+            let matches = current.iter().filter(|u| re.is_match(u)).count();
+            if matches == 0 {
+                anyhow::bail!("fatal: No such URL found: {}", pattern);
+            }
+            if matches > 1 {
+                return Err(multiple(new_url));
+            }
+            if let Some(entry) = entries.iter_mut().find(|(k, v)| *k == full_key && re.is_match(v)) {
+                entry.1 = new_url.clone();
+            }
+        }
+        SetUrlMode::Delete { pattern } => {
+            let re = compile_url_pattern(pattern)?;
+            let keeps = current.iter().filter(|u| !re.is_match(u)).count();
+            if keeps == 0 && !req.push {
+                anyhow::bail!("fatal: Will not delete all non-push URLs");
+            }
+            let before = entries.len();
+            entries.retain(|(k, v)| !(*k == full_key && re.is_match(v)));
+            if entries.len() == before {
+                anyhow::bail!("fatal: could not unset '{}'", full_key);
+            }
+        }
+    }
+
+    write_entries_to(config_path, &entries)?;
+    Ok(())
+}
+
+/// Compiles a `set-url` URL pattern (git uses an extended regex, matched anywhere in the URL).
+// Used by `set_remote_url`.
+fn compile_url_pattern(pattern: &str) -> Result<regex::Regex> {
+    regex::Regex::new(pattern).map_err(|_| anyhow::anyhow!("fatal: Invalid old URL pattern: {}", pattern))
 }
 
 /// Removes a remote from `.git/config`, purges tracking branch refs, and removes its ref directory.

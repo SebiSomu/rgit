@@ -153,3 +153,49 @@ fn tags_follow_the_history_over_v2() {
 fn tags_follow_the_history_over_v0() {
     tags_follow_the_history(ServerOptions { force_v0: true, ..Default::default() }, "v0");
 }
+
+/// `rgit remote add --no-tags` / `--tags` store `remote.<name>.tagOpt`, and a plain
+/// `rgit fetch <name>` then fetches no tags / every tag, as git does; `-t` limits the
+/// branches fetched.
+#[test]
+fn remote_add_tag_options_and_tracked_branches() {
+    let Some(server) = GitHttpServer::start() else {
+        eprintln!("skipping: git http-backend is not available");
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = crate::http_server::plain_path(tmp.path());
+    let source = base.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    git(&source, &["init", "-q", "-b", "main"]);
+    commit(&source, "one");
+    git_as_t(&source, &["tag", "-a", "v1", "-m", "version 1"]);
+    git(&source, &["branch", "dev"]);
+    // A tag off every branch: only `--tags` brings it.
+    git(&source, &["checkout", "-q", "--detach"]);
+    commit(&source, "orphan");
+    git(&source, &["tag", "orphan"]);
+    git(&source, &["checkout", "-q", "main"]);
+    let bare = server.root().join("repo.git");
+    git(&source, &["clone", "-q", "--bare", &source.to_string_lossy(), &bare.to_string_lossy()]);
+    let url = server.url("repo.git");
+
+    for (option, want_v1, want_orphan) in [("--no-tags", false, false), ("--tags", true, true)] {
+        let work = base.join(format!("work{}", option));
+        std::fs::create_dir_all(&work).unwrap();
+        let (out, err, ok) = rgit(&work, home.path(), &["init"]);
+        assert!(ok, "rgit init: {}{}", out, err);
+        let (out, err, ok) = rgit(&work, home.path(), &["remote", "add", option, "-t", "main", "origin", &url]);
+        assert!(ok, "rgit remote add {}: {}{}", option, out, err);
+        let (out, err, ok) = rgit(&work, home.path(), &["fetch", "origin"]);
+        assert!(ok, "rgit fetch ({}): {}{}", option, out, err);
+        assert_eq!(has_tag(&work, "v1"), want_v1, "[{}] v1", option);
+        assert_eq!(has_tag(&work, "orphan"), want_orphan, "[{}] orphan", option);
+        let branches = git(&work, &["for-each-ref", "--format=%(refname)", "refs/remotes"]);
+        assert!(branches.contains("refs/remotes/origin/main") && !branches.contains("refs/remotes/origin/dev"), "[{}] tracked only main: {}", option, branches);
+        // No local commit yet, so plain `git fsck` would add an "unborn branch" notice.
+        let fsck = clean_git().current_dir(&work).args(["fsck", "--strict", "--no-dangling"]).output().unwrap();
+        assert!(fsck.status.success(), "[{}] git fsck: {}", option, String::from_utf8_lossy(&fsck.stderr));
+    }
+}

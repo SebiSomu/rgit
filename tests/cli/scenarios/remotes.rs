@@ -97,3 +97,57 @@ fn local_folder_with_github_in_its_path() {
     r.run("fetch ./no/such/place");
     assert_snapshot!(r.finish());
 }
+
+#[test]
+fn remote_add_options() {
+    let mut r = three_commits();
+    r.run("branch dev").run("branch feature/x").run("tag v1");
+    r.write("../work/README", "work\n").run_in("../work", "init");
+    // Only main and dev are tracked; HEAD names main before anything is fetched.
+    r.run_in("../work", "remote add -t main -t dev -m main origin ../repo").show_file("../work/.git/config").show_file("../work/.git/refs/remotes/origin/HEAD");
+    r.run_in("../work", "fetch").run_in("../work", "branch -a");
+    // A branch named on the command line is fetched even when it isn't tracked.
+    r.run_in("../work", "fetch origin feature/x").run_in("../work", "branch -r");
+    // -f fetches right away; --no-tags / --tags end up in remote.<name>.tagOpt.
+    r.run_in("../work", "remote add -f --no-tags up ../repo").run_in("../work", "remote add --tags all ../repo").run_in("../work", "config remote.up.tagOpt").run_in("../work", "config remote.all.tagOpt");
+    // A failed -f fetch keeps the remote, as git does.
+    r.run_in("../work", "remote add -f gone ../nowhere").run_in("../work", "remote");
+    // Errors: an existing remote (exit 3), a bad name, both tag options.
+    r.run_in("../work", "remote add origin ../elsewhere").run_in("../work", "remote add .bad x").run_in("../work", "remote add --tags --no-tags z x");
+    r.run_in("../work", "remote -v");
+    assert_snapshot!(r.finish());
+}
+
+#[test]
+fn remote_set_url_forms() {
+    let mut r = three_commits();
+    r.run("remote add origin ../a").run("remote set-url nope x").run("remote get-url nope");
+    // --add appends, --push works on pushurl; -v shows the first fetch URL and every push URL.
+    r.run("remote set-url --add origin ../c").run("remote set-url --add --push origin ../p1").run("remote set-url --add --push origin ../p2");
+    r.run("remote -v").run("remote get-url origin").run("remote get-url --all origin").run("remote get-url --push origin").run("remote get-url --push --all origin");
+    // A plain set-url can't pick one of several URLs; <oldurl> (a regex) does.
+    r.run("remote set-url origin ../new").run("remote set-url origin ../b ../zzz").run("remote set-url origin ../b '\\.\\./a'");
+    r.run("remote set-url origin ../x '['");
+    // --delete takes a regex, and keeps at least one fetch URL.
+    r.run("remote set-url --delete origin xyz").run("remote set-url --delete origin '.*'").run("remote set-url --delete origin '/c$'");
+    r.run("remote set-url --delete --push origin '.*'").run("remote -v");
+    r.run("remote set-url --push origin ../pp").run("remote -v").run("remote set-url origin ../only").show_file(".git/config");
+    // Option clashes.
+    r.run("remote set-url --add --delete origin x").run("remote set-url --add origin x y");
+    assert_snapshot!(r.finish());
+}
+
+#[test]
+fn push_to_every_push_url() {
+    let mut r = three_commits();
+    // Two hubs parked on another branch, so main can be pushed into both.
+    r.run_in("..", "clone repo hub1").run_in("../hub1", "switch -c parked");
+    r.run_in("..", "clone repo hub2").run_in("../hub2", "switch -c parked");
+    r.run("remote add origin ../hub1").run("remote set-url --add --push origin ../hub1").run("remote set-url --add --push origin ../hub2").run("remote -v");
+    r.write("d.txt", "dee\n").run("add d.txt").run("commit -m 'fourth commit'");
+    r.run("push -u origin main").run("branch -vv");
+    r.run_in("../hub1", "log --oneline -1 main").run_in("../hub2", "log --oneline -1 main");
+    // Fetching uses the first URL only.
+    r.run("remote set-url --add origin ../hub2").run("fetch origin");
+    assert_snapshot!(r.finish());
+}

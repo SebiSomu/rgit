@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use crate::core::config::get_config_value;
 use crate::remote::fetch::engine::read_object_from_path;
 use crate::core::commit::{parse_commit_object, split_commit_message};
 use crate::diff::hunks::diff_tree_file;
@@ -79,7 +78,7 @@ pub fn resolve_pull_head(local: &str) -> Option<String> {
 /// `git ls-remote --get-url`: the configured URL when `url` is a remote name, else `url` itself.
 // Used by `request-pull`.
 pub fn remote_display_url(url: &str) -> String {
-    get_config_value(&format!("remote.{}.url", url)).ok().flatten().unwrap_or_else(|| url.to_string())
+    crate::remote::transport::first_fetch_url(url).ok().flatten().unwrap_or_else(|| url.to_string())
 }
 
 /// Lists a repository's refs like `git ls-remote`: `HEAD` first, then every ref in name

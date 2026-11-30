@@ -4,7 +4,7 @@ pub mod types;
 
 use anyhow::Result;
 use crate::remote::github::{push_to_github, resolve_github_token};
-use crate::remote::transport::{not_a_repository, resolve_remote, types::Transport};
+use crate::remote::transport::{not_a_repository, resolve_push_remotes, types::{Remote, Transport}};
 use crate::remote::push::engine::{
     collect_missing_objects,
     copy_object_to_remote,
@@ -42,8 +42,36 @@ pub fn push(remote: Option<String>, refspec: Option<String>, force: bool, set_up
         }
     };
 
-    let remote = resolve_remote(&remote_name)?;
+    let remotes = resolve_push_remotes(&remote_name)?;
     let (src_name, dest_branch) = parse_push_refspec(refspec, current_branch_opt.as_deref(), &remote_name)?;
+
+    // A remote with several push URLs is pushed to each in turn, as git does; one failing
+    // doesn't stop the others, and the command fails if any did.
+    let mut errors = Vec::new();
+    for (i, remote) in remotes.into_iter().enumerate() {
+        if let Err(e) = push_to(remote, &remote_name, &src_name, &dest_branch, current_branch_opt.as_deref(), force, set_upstream && i == 0) {
+            errors.push(e);
+        }
+    }
+    match errors.pop() {
+        None => Ok(()),
+        Some(last) => {
+            for e in &errors {
+                eprintln!("{}", e);
+            }
+            Err(last)
+        }
+    }
+}
+
+/// Pushes `src_name` to `dest_branch` at one URL of the remote (`remote`, resolved by
+/// `resolve_push_remotes`): through the GitHub API, smart HTTP or a repository on disk.
+// Used by `push`.
+fn push_to(remote: Remote, remote_name: &str, src_name: &str, dest_branch: &str, current_branch: Option<&str>, force: bool, set_upstream: bool) -> Result<()> {
+    let remote_name = remote_name.to_string();
+    let src_name = src_name.to_string();
+    let dest_branch = dest_branch.to_string();
+    let current_branch_opt = current_branch.map(str::to_string);
     let remote_display = remote.display();
     let remote_git_dir = match remote.transport {
         Transport::GitHubApi { owner, repo } => {

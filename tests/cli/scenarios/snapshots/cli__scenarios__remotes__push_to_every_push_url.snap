@@ -1,0 +1,114 @@
+---
+source: tests/cli/scenarios/remotes.rs
+expression: r.finish()
+---
+$ rgit init
+Initialized empty git repository in .git/
+$ write a.txt (4 bytes)
+$ write src/lib.txt (7 bytes)
+$ rgit add .
+Staged files to index (2 new).
+$ rgit commit -m 'first commit'
+[main (root-commit) <H1:7>] first commit
+ Author: Test Author <author@example.com>
+ 2 files changed, 2 insertions(+)
+ create mode 100644 a.txt
+ create mode 100644 src/lib.txt
+$ write a.txt (8 bytes)
+$ rgit commit -a -m 'second commit'
+[main <H2:7>] second commit
+ Author: Test Author <author@example.com>
+ 1 file changed, 1 insertion(+)
+$ write src/lib.txt (7 bytes)
+$ write b.txt (4 bytes)
+$ rgit add .
+Staged files to index (1 new, 1 modified, 1 unchanged).
+$ rgit commit -m 'third commit' -m 'With a body paragraph.'
+[main <H3:7>] third commit
+ Author: Test Author <author@example.com>
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+ create mode 100644 b.txt
+(..) $ rgit clone repo hub1
+Cloning into 'hub1'...
+From <REPO>
+ * [new branch]      main                 -> origin/main
+Receiving objects: 100% (13/13), done.
+(../hub1) $ rgit switch -c parked
+Switched to a new branch 'parked'
+(..) $ rgit clone repo hub2
+Cloning into 'hub2'...
+From <REPO>
+ * [new branch]      main                 -> origin/main
+Receiving objects: 100% (13/13), done.
+(../hub2) $ rgit switch -c parked
+Switched to a new branch 'parked'
+$ rgit remote add origin ../hub1
+$ rgit remote set-url --add --push origin ../hub1
+$ rgit remote set-url --add --push origin ../hub2
+$ rgit remote -v
+origin	../hub1 (fetch)
+origin	../hub1 (push)
+origin	../hub2 (push)
+$ write d.txt (4 bytes)
+$ rgit add d.txt
+Staged files to index (1 new).
+$ rgit commit -m 'fourth commit'
+[main <H4:7>] fourth commit
+ Author: Test Author <author@example.com>
+ 1 file changed, 1 insertion(+)
+ create mode 100644 d.txt
+$ rgit push -u origin main
+Enumerating objects: 3, done.
+Writing objects: 100% (3/3), done.
+Total 3 (delta 0), reused 0 (delta 0)
+To ../hub1
+   <H3:7>..<H4:7>  main -> main
+branch 'main' set up to track 'origin/main'.
+Enumerating objects: 3, done.
+Writing objects: 100% (3/3), done.
+Total 3 (delta 0), reused 0 (delta 0)
+To ../hub2
+   <H3:7>..<H4:7>  main -> main
+$ rgit branch -vv
+* main <H4:7> [origin/main] fourth commit
+(../hub1) $ rgit log --oneline -1 main
+<H4:7> fourth commit
+(../hub2) $ rgit log --oneline -1 main
+<H4:7> fourth commit
+$ rgit remote set-url --add origin ../hub2
+$ rgit fetch origin
+From ../hub1
+ = [up to date]      main                 -> origin/main
+ * [new branch]      parked               -> origin/parked
+
+==== final state ====
+HEAD: ref: refs/heads/main
+refs:
+  refs/heads/main <H4>
+  refs/remotes/origin/HEAD ref: refs/remotes/origin/parked
+  refs/remotes/origin/main <H4>
+  refs/remotes/origin/parked <H3>
+git-dir entries:
+  COMMIT_EDITMSG FETCH_HEAD config
+index (ls-files -s):
+  100644 <H5> 0	a.txt
+  100644 <H6> 0	b.txt
+  100644 <H7> 0	d.txt
+  100644 <H8> 0	src/lib.txt
+HEAD commit:
+  tree <H9>
+  parent <H3>
+  author Test Author <author@example.com> 1700000900 +0000
+  committer Test Committer <committer@example.com> 1700000900 +0000
+  
+  fourth commit
+worktree:
+  a.txt
+    | one
+    | two
+  b.txt
+    | bee
+  d.txt
+    | dee
+  src/lib.txt
+    | lib v2

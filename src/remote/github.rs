@@ -763,10 +763,10 @@ pub fn fetch_from_github(target: &GitHubTarget, remote_name: &str, remote_displa
     let default_branch = get_github_default_branch(&client, target)?;
 
     let remote_refs = list_github_refs(&client, target)?;
-    let filtered_refs: Vec<_> = match branch_filter {
-        Some(b) => remote_refs.into_iter().filter(|(name, _)| name == b).collect(),
-        None => remote_refs,
-    };
+    let filtered_refs: Vec<_> = remote_refs
+        .into_iter()
+        .filter(|(name, _)| crate::remote::fetch::engine::fetch_wants_branch(remote_name, branch_filter, name))
+        .collect();
 
     if filtered_refs.is_empty() {
         println!("From {}", remote_display);

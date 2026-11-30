@@ -360,3 +360,64 @@ pub fn write_fetch_head(entries: &[(String, String, String)]) -> Result<()> {
     Ok(())
 }
 
+/// Whether a branch the remote has is fetched without being named on the command line:
+/// yes when `remote.<name>.fetch` has no refspec (a path or URL fetched directly), else when
+/// a refspec's source matches `refs/heads/<branch>` (exactly, or around its one `*`) and no
+/// negative `^` refspec does. `rgit remote add -t <branch>` writes such single-branch refspecs.
+// Used by `fetch` (every transport) through `fetch_wants_branch`.
+pub fn refspecs_allow_branch(refspecs: &[String], branch: &str) -> bool {
+    let full = format!("refs/heads/{}", branch);
+    let source_matches = |spec: &str| {
+        let src = spec.split(':').next().unwrap_or("");
+        match src.split_once('*') {
+            Some((prefix, suffix)) => full.len() >= prefix.len() + suffix.len() && full.starts_with(prefix) && full.ends_with(suffix),
+            None => src == full,
+        }
+    };
+    let mut has_positive = false;
+    let mut allowed = false;
+    for spec in refspecs.iter().map(|s| s.trim()) {
+        if let Some(negative) = spec.strip_prefix('^') {
+            if source_matches(negative) {
+                return false;
+            }
+            continue;
+        }
+        has_positive = true;
+        allowed |= source_matches(spec.trim_start_matches('+'));
+    }
+    !has_positive || allowed
+}
+
+/// Whether `fetch` takes `branch` from `remote_name`: always when the branch was asked for
+/// by name, otherwise when the remote's configured refspecs allow it (`refspecs_allow_branch`).
+// Used by `fetch` (local, bundle, smart HTTP and GitHub API transports).
+pub fn fetch_wants_branch(remote_name: &str, requested: Option<&str>, branch: &str) -> bool {
+    match requested {
+        Some(b) => b == branch,
+        None => {
+            let refspecs = crate::remote::remote::engine::remote_config_values(remote_name, "fetch").unwrap_or_default();
+            refspecs_allow_branch(&refspecs, branch)
+        }
+    }
+}
+
+/// The tag mode of a fetch: `--tags` / `--no-tags` when given, else the remote's
+/// `remote.<name>.tagOpt` (`--tags` or `--no-tags`, written by `rgit remote add`), else
+/// following tags as git does.
+// Used by `fetch`.
+pub fn effective_tag_mode(remote_name: &str, explicit: crate::remote::fetch::types::TagMode) -> crate::remote::fetch::types::TagMode {
+    use crate::remote::fetch::types::TagMode;
+    if explicit != TagMode::Follow {
+        return explicit;
+    }
+    match crate::remote::remote::engine::remote_config_values(remote_name, "tagopt").ok().and_then(|v| v.last().cloned()).as_deref().map(str::trim) {
+        Some("--tags") => TagMode::All,
+        Some("--no-tags") => TagMode::None,
+        _ => TagMode::Follow,
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/remote/fetch/engine.rs"]
+mod tests;

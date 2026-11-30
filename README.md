@@ -20,7 +20,7 @@ It started as a way to learn how version control works inside, and it has grown 
 - **A git that explains itself.** `--explain` and `--teach` narrate what a command did and what to do next (on standard error, so scripts are unaffected), and `reset --soft` says where the changes went. `rgit conflicts` lists unresolved conflicts in plain words, `rgit whereami` shows where you stand and what to run next, and `rgit tip` teaches one git trick at a time.
 - **Safer history editing.** `rgit undo` takes back the last operation (even `reset --hard`) after showing what it will change, `rgit oops` suggests the most likely fix right after a mistake, `rgit recover` lists every piece of lost work (reset away, amended, dropped stashes) and brings it back, `rgit wip` saves unfinished work per branch, and `rgit squash`, `reword`, `drop`, `fixup`, `absorb`, `split` and `move-commit` rewrite commits without an interactive rebase todo. See [Beyond git](#beyond-git).
 - **Insight into a repository.** `story`, `hotspots`, `stats`, `timeline`, `compare` and `contributors` answer the questions people usually write scripts for; `secrets` and `doctor` check a repository before you share it, and `scrub` removes a leaked secret or a big file from all history (with the same result as `git filter-branch`).
-- **A safety net.** 95 unit tests, 136 end-to-end scenario snapshots that pin down the output of the commands, and 18 tests that run clone, fetch, push and ls-remote against real `git http-backend` and check the result with `git fsck`.
+- **A safety net.** 103 unit tests, 140 end-to-end scenario snapshots that pin down the output of the commands, and 19 tests that run clone, fetch, push and ls-remote against real `git http-backend` and check the result with `git fsck`.
 
 ## Install
 
@@ -121,6 +121,18 @@ These commands exist only in rgit. All of them are documented, with examples, in
 2. **Any HTTPS git server**, GitHub included (also as `owner/repo`), over git's smart-HTTP protocol (v2, with v0 fallback). Logins come from git's credential helpers (`credential.helper`); for GitHub, a token in `GITHUB_TOKEN`, `RGIT_GITHUB_TOKEN`, `remote.<name>.token` or `github.token` is used first. `rgit config --global rgit.httpTransport api` switches GitHub back to the older REST API transport.
 
 SSH is not supported.
+
+Remotes are managed with `rgit remote`, which writes the same `[remote "<name>"]` sections as git:
+
+```bash
+rgit init                                                   # (or an existing repository)
+rgit remote add origin https://github.com/<you>/<repo>.git  # connect to an empty GitHub repository
+rgit push -u origin main                                    # publish main and track it
+rgit remote set-url origin https://github.com/<you>/<new-name>.git   # after a rename or a move
+rgit remote -v
+```
+
+`remote add` also takes `-f` (fetch now), `-t <branch>` (track only some branches), `-m <branch>` and `--tags`/`--no-tags`; `set-url` takes `--push`, `--add`, `--delete` and an `<oldurl>` pattern, and a remote with several push URLs is pushed to all of them. See [`rgit remote`](USER_GUIDE.md#rgit-remote) in the user guide.
 
 ## Project layout
 

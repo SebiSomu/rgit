@@ -32,8 +32,8 @@ $ rgit remote
 $ rgit remote add origin ../elsewhere
 $ rgit remote add origin x
 [stderr]
-Error: fatal: remote origin already exists.
-[exit 1]
+error: remote origin already exists.
+[exit 3]
 $ rgit remote -v
 origin	../elsewhere (fetch)
 origin	../elsewhere (push)

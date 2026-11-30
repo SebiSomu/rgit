@@ -4,10 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Resolves the remote specification (a remote name in config or a direct filesystem path)
-/// into the remote repository's `.git/` (or bare) directory.
-// Used by `push`.
+/// into the remote repository's `.git/` (or bare) directory. A configured remote is found at
+/// its first `url`.
+// Used by `push` and `resolve_remote`.
 pub fn resolve_remote_repo_path(remote_spec: &str) -> Result<PathBuf> {
-    let resolved_path = if let Some(url) = crate::core::config::get_config_value(&format!("remote.{}.url", remote_spec))? {
+    let resolved_path = if let Some(url) = crate::remote::transport::first_fetch_url(remote_spec)? {
         PathBuf::from(url)
     } else {
         let p = PathBuf::from(remote_spec);
@@ -20,11 +21,17 @@ pub fn resolve_remote_repo_path(remote_spec: &str) -> Result<PathBuf> {
             );
         }
     };
+    repo_dir_at(&resolved_path)
+}
 
+/// The `.git` directory of the work tree at `resolved_path`, or `resolved_path` itself when it
+/// is a bare repository; git's errors for a folder that is neither or doesn't exist.
+// Used by `resolve_remote_repo_path` and `resolve_remote` (a push URL given as a path).
+pub fn repo_dir_at(resolved_path: &Path) -> Result<PathBuf> {
     if resolved_path.join(".git").is_dir() {
         Ok(resolved_path.join(".git"))
     } else if resolved_path.join("objects").is_dir() && (resolved_path.join("refs").is_dir() || resolved_path.join("HEAD").exists()) {
-        Ok(resolved_path)
+        Ok(resolved_path.to_path_buf())
     } else if resolved_path.exists() {
         anyhow::bail!(
             "fatal: '{}' does not appear to be a git repository",

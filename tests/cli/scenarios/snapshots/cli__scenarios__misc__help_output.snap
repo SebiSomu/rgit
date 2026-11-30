@@ -283,6 +283,7 @@ Storage and maintenance
 
 Synonyms: bingo = tip, fsck-objects = fsck, init-db = init, save = wip, stage = add
 
+147 commands.
 Commands marked (rgit) exist only in rgit.
 $ rgit --help
 Usage: rgit [OPTIONS] <COMMAND>

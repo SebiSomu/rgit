@@ -98,7 +98,9 @@ pub fn all_commands_text() -> String {
         let shown: Vec<String> = synonyms.iter().map(|(alias, command)| format!("{} = {}", alias, command)).collect();
         text.push_str(&format!("\nSynonyms: {}\n", shown.join(", ")));
     }
-    text.push_str("\nCommands marked (rgit) exist only in rgit.\n");
+    let total: usize = COMMAND_GROUPS.iter().map(|(_, commands)| commands.len()).sum();
+    text.push_str(&format!("\n{} commands.\n", total));
+    text.push_str("Commands marked (rgit) exist only in rgit.\n");
     text
 }
 

@@ -35,3 +35,10 @@ fn common_commands_are_in_the_catalog() {
         }
     }
 }
+
+#[test]
+fn help_all_ends_with_the_command_count() {
+    let total: usize = COMMAND_GROUPS.iter().map(|(_, c)| c.len()).sum();
+    let text = crate::plumbing::help::all_commands_text();
+    assert!(text.contains(&format!("\n{} commands.\n", total)), "help -a does not state the number of commands");
+}

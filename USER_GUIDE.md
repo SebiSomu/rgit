@@ -617,7 +617,7 @@ List the commands, every command by group, or one command's usage.
 Like git's:
 
 - **`rgit help`** lists the commands most work starts with, grouped by what they're for.
-- **`rgit help -a`** lists every command in the groups of this guide, each with a one-line description; commands that exist only in rgit are marked `(rgit)`, and the synonyms come last.
+- **`rgit help -a`** lists every command in the groups of this guide, each with a one-line description; commands that exist only in rgit are marked `(rgit)`, the synonyms come next, and the total number of commands (synonyms not counted) closes the list.
 - **`rgit help <command>`** shows one command's usage and options: the command's own `-h` text where it has one, clap's help otherwise.
 
 ```text

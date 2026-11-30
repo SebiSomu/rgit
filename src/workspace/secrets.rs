@@ -10,6 +10,9 @@ use crate::workspace::secrets::types::{Finding, Scope};
 
 type Tree = BTreeMap<String, ([u8; 20], u32)>;
 
+/// Mode of a submodule link: its hash names a commit in another repository, not a file here.
+const GITLINK: u32 = 0o160000;
+
 /// `rgit secrets [--all-files | --history [<rev>...]] [-q]`: looks for obvious secrets (cloud
 /// and API keys, tokens, private keys, passwords in code or URLs, `.env`-style files) in the
 /// staged changes (the lines they add: what a pre-commit hook needs), in every tracked file, or
@@ -26,8 +29,11 @@ pub fn secrets(scope: Scope, quiet: bool) -> anyhow::Result<()> {
     let mut found: Vec<Finding> = Vec::new();
     let what = match &scope {
         Scope::Staged => {
-            for (path, (hash, _)) in &index {
-                let old = head_tree.get(path);
+            for (path, (hash, mode)) in &index {
+                if *mode == GITLINK {
+                    continue;
+                }
+                let old = head_tree.get(path).filter(|e| e.1 != GITLINK);
                 if old.map(|e| &e.0) == Some(hash) {
                     continue;
                 }
@@ -45,7 +51,10 @@ pub fn secrets(scope: Scope, quiet: bool) -> anyhow::Result<()> {
             "the staged changes"
         }
         Scope::AllFiles => {
-            for (path, (hash, _)) in &index {
+            for (path, (hash, mode)) in &index {
+                if *mode == GITLINK {
+                    continue;
+                }
                 found.extend(scan_name(path, None));
                 if let Some(text) = blob_text(hash)? {
                     found.extend(scan_text(path, text.lines().enumerate().map(|(i, l)| (i + 1, l)), None));
@@ -73,8 +82,11 @@ pub fn secrets(scope: Scope, quiet: bool) -> anyhow::Result<()> {
                 }
                 let mut new = Tree::new();
                 flatten_tree(&c.tree, "", &mut new)?;
-                for (path, (hash, _)) in &new {
-                    let before = old.get(path);
+                for (path, (hash, mode)) in &new {
+                    if *mode == GITLINK {
+                        continue;
+                    }
+                    let before = old.get(path).filter(|e| e.1 != GITLINK);
                     if before.map(|e| &e.0) == Some(hash) {
                         continue;
                     }

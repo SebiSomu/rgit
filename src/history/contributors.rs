@@ -48,7 +48,7 @@ pub fn contributors(revs: Vec<String>, since: Option<i64>, sort: SortBy, show_em
         paths.sort();
         paths.dedup();
         for p in paths {
-            let (a, r) = crate::history::hotspots::engine::line_changes(old.get(p).map(|e: &([u8; 20], u32)| e.0), new.get(p).map(|e: &([u8; 20], u32)| e.0))?;
+            let (a, r) = crate::history::hotspots::engine::line_changes(crate::history::hotspots::engine::file_blob(old.get(p)), crate::history::hotspots::engine::file_blob(new.get(p)))?;
             added += a;
             removed += r;
         }

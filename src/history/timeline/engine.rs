@@ -114,7 +114,7 @@ pub fn collect_events(current: bool, since: Option<i64>) -> Result<Vec<Event>> {
             paths.sort();
             paths.dedup();
             for p in paths {
-                let (a, r) = crate::history::hotspots::engine::line_changes(old.get(p).map(|e| e.0), new.get(p).map(|e| e.0))?;
+                let (a, r) = crate::history::hotspots::engine::line_changes(crate::history::hotspots::engine::file_blob(old.get(p)), crate::history::hotspots::engine::file_blob(new.get(p)))?;
                 added += a;
                 removed += r;
             }

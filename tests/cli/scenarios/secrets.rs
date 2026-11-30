@@ -35,3 +35,15 @@ fn secrets_in_history() {
     r.run("secrets").run("secrets --history").run("secrets --history HEAD~1..");
     assert_snapshot!(r.finish());
 }
+
+#[test]
+fn history_commands_skip_submodule_links() {
+    // A gitlink (mode 160000) names a commit of another repository, which this one doesn't
+    // have: the history commands must not read it as a file.
+    let mut r = three_commits();
+    r.run("update-index --add --cacheinfo 160000,1234567890123456789012345678901234567890,openings").run("commit -q -m 'Add a submodule link'");
+    r.write("deploy.sh", &format!("export KEY={}\n", fake_aws())).run("add deploy.sh").run("commit -q -m 'Deploy script'");
+    r.run("secrets --history").run("secrets --all-files").run("contributors").run("timeline").run("hotspots").run("stats");
+    r.run("rm -q deploy.sh").run("commit -q -m 'Remove it'");
+    assert_snapshot!(r.finish());
+}

@@ -50,7 +50,7 @@ pub fn collect_commits(head: &str, specs: &[String], since: Option<i64>) -> Resu
         }
         let (mut added, mut removed) = (0, 0);
         for p in &paths {
-            let (a, r) = crate::history::hotspots::engine::line_changes(old_tree.get(*p).map(|e| e.0), new_tree.get(*p).map(|e| e.0))?;
+            let (a, r) = crate::history::hotspots::engine::line_changes(crate::history::hotspots::engine::file_blob(old_tree.get(*p)), crate::history::hotspots::engine::file_blob(new_tree.get(*p)))?;
             added += a;
             removed += r;
         }

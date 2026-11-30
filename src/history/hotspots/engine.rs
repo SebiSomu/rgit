@@ -15,6 +15,13 @@ pub const COUPLING_MAX_FILES: usize = 30;
 
 type Tree = BTreeMap<String, ([u8; 20], u32)>;
 
+/// The blob of a flattened tree entry, or `None` for a submodule link (mode `160000`), whose
+/// hash names a commit in another repository and so can't be read as a file.
+// Used by `hotspots`, `stats`, `contributors`, `timeline` and `pr-summary` before `line_changes`.
+pub fn file_blob(entry: Option<&([u8; 20], u32)>) -> Option<[u8; 20]> {
+    entry.filter(|e| e.1 != 0o160000).map(|e| e.0)
+}
+
 /// Lines added and removed between two blobs (0 / 0 for binary content).
 // Used by `collect` and `rgit stats`.
 pub fn line_changes(old: Option<[u8; 20]>, new: Option<[u8; 20]>) -> Result<(usize, usize)> {
@@ -71,7 +78,7 @@ pub fn collect(head: &str, paths: &[String], since: Option<i64>) -> Result<Hotsp
         }
         out.commits += 1;
         for path in &kept {
-            let (added, removed) = line_changes(old_tree.get(*path).map(|e| e.0), new_tree.get(*path).map(|e| e.0))?;
+            let (added, removed) = line_changes(file_blob(old_tree.get(*path)), file_blob(new_tree.get(*path)))?;
             let stats = out.files.entry((*path).clone()).or_default();
             stats.commits += 1;
             stats.added += added;

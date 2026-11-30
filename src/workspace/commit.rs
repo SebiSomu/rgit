@@ -13,16 +13,44 @@ use crate::core::{
     rev_parse::resolve_commit_rev,
 };
 use crate::core::reflog::set_reflog_action;
-use crate::core::commit::build_commit;
 use crate::core::object_store::{flatten_tree, write_tree_from_index_prefix};
 use crate::core::index::read_index;
 
 use crate::core::refs;
 use crate::workspace::commit::types::CommitOptions;
 
-pub fn commit_tree(tree_hash: String, parent_hash: Option<String>, message: String) -> anyhow::Result<()> {
-    println!("{}", build_commit(tree_hash, parent_hash, &message)?);
+/// `rgit commit-tree <tree> [-p <parent>]... -m <message>`
+///
+/// Writes a commit object for `<tree>` and prints its hash. The tree and every parent can be
+/// any revision (`HEAD^{tree}`, `HEAD`, a branch, a tag): each is resolved to a hash, like git,
+/// so the commit never records the revision text. Parents keep the order they are given in.
+pub fn commit_tree(tree: String, parents: Vec<String>, message: String) -> anyhow::Result<()> {
+    let tree_hash = commit_tree_object(&tree)?;
+    let mut parent_hashes: Vec<String> = Vec::new();
+    for parent in &parents {
+        let hash = commit_tree_parent(parent)?;
+        if !parent_hashes.contains(&hash) {
+            parent_hashes.push(hash);
+        }
+    }
+    println!("{}", crate::core::commit::write_commit_now(&tree_hash, &parent_hashes, &message)?);
     Ok(())
+}
+
+/// The tree a `commit-tree` argument names: a tree hash or any revision that peels to a tree
+/// (a commit gives its tree); git's errors otherwise.
+// Used by `commit_tree`.
+fn commit_tree_object(spec: &str) -> anyhow::Result<String> {
+    let hash = crate::core::rev_parse::resolve_rev(spec).unwrap_or_else(|_| crate::ui::die_fatal(format!("not a valid object name {}", spec)));
+    crate::core::rev_parse::peel_to_type(hash, "tree").or_else(|_| -> anyhow::Result<String> { crate::ui::die_fatal(format!("{} is not a valid 'tree' object", spec)) })
+}
+
+/// The commit a `commit-tree -p` argument names, resolved to its hash (tags peeled); git's
+/// errors otherwise.
+// Used by `commit_tree`.
+fn commit_tree_parent(spec: &str) -> anyhow::Result<String> {
+    let hash = crate::core::rev_parse::resolve_rev(spec).unwrap_or_else(|_| crate::ui::die_fatal(format!("not a valid object name {}", spec)));
+    crate::core::rev_parse::peel_to_type(hash, "commit").or_else(|_| -> anyhow::Result<String> { crate::ui::die_fatal(format!("{} is not a valid 'commit' object", spec)) })
 }
 
 /// `rgit commit [-m <msg>]... [-F <file>] [-C|-c <commit>] [-a] [--amend] [-e|--no-edit]

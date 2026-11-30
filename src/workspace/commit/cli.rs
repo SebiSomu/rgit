@@ -9,7 +9,7 @@
 pub struct CommitTreeArgs {
     tree_hash: String,
     #[arg(short = 'p')]
-    parent_hash: Option<String>,
+    parent_hash: Vec<String>,
     #[arg(short = 'm')]
     message: String
 }

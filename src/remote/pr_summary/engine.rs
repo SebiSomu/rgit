@@ -45,8 +45,8 @@ pub fn changed_files(base: &str, head: &str) -> Result<Vec<ChangedFile>> {
     let mut out = Vec::new();
     for p in paths {
         let (o, n) = (old.get(p).map(|e| e.0), new.get(p).map(|e| e.0));
-        let binary = [o, n].iter().flatten().any(|h| read_object(&hex::encode(h)).map(|(_, c)| c.contains(&0)).unwrap_or(false));
-        let (added, removed) = crate::history::hotspots::engine::line_changes(o, n)?;
+        let binary = [crate::history::hotspots::engine::file_blob(old.get(p)), crate::history::hotspots::engine::file_blob(new.get(p))].iter().flatten().any(|h| read_object(&hex::encode(h)).map(|(_, c)| c.contains(&0)).unwrap_or(false));
+        let (added, removed) = crate::history::hotspots::engine::line_changes(crate::history::hotspots::engine::file_blob(old.get(p)), crate::history::hotspots::engine::file_blob(new.get(p)))?;
         out.push(ChangedFile { path: p.clone(), new: o.is_none(), deleted: n.is_none(), binary, added, removed });
     }
     Ok(out)

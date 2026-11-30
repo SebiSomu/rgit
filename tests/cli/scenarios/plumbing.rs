@@ -93,3 +93,14 @@ fn autocrlf_line_endings() {
     r.write("crlf.txt", "one\r\nTWO\r\n").run("diff");
     assert_snapshot!(r.finish());
 }
+
+#[test]
+fn commit_tree_resolves_revisions() {
+    // The tree and every -p may be any revision; the commit records their hashes.
+    let mut r = three_commits();
+    r.run("commit-tree HEAD^{tree} -p HEAD -p HEAD~1 -m 'two parents'");
+    // doctor reads every object: a commit with "parent HEAD" in it would be an error here.
+    r.run("doctor");
+    r.run("commit-tree nope -m x").run("commit-tree HEAD -p nope -m x").run("commit-tree HEAD -p HEAD^{tree} -m x");
+    assert_snapshot!(r.finish());
+}

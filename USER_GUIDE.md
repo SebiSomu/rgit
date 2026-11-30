@@ -767,7 +767,9 @@ Move or rename a file and stage the change.
 
 **Arguments and flags:** <source> <destination> `-f`
 
-Moves/renames files, staging the change in the index.
+Moves/renames files, staging the change in the index. An existing destination is refused (`destination '<path>' already exists; use -f to overwrite`) unless `-f`.
+
+**Case-only renames** (`rgit mv docs/rules.md docs/RULES.md`) work on case-insensitive filesystems too (Windows/NTFS, macOS), where the new spelling already "exists" because it is the same file: no `-f` is needed, the file on disk takes the new casing, and the index entry moves to the new path with the same blob and mode. A different file that only matches ignoring case (an existing `docs/other.md` when moving to `docs/OTHER.md`) is still refused.
 
 <details>
 <summary>Options as printed by <code>rgit mv -h</code></summary>
@@ -790,6 +792,7 @@ Options:
 
 ```bash
 rgit mv b.txt c.txt
+rgit mv c.txt C.txt        # case-only rename, on any filesystem
 ```
 
 

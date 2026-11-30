@@ -7,7 +7,7 @@ cargo test                  # unit tests (in the rgit binary) + snapshot scenari
 cargo test --test cli merge # only scenarios whose name contains "merge"
 ```
 
-Today: 103 unit tests, 140 scenarios (143 `.snap` files in `tests/cli/scenarios/snapshots/`) and 19 HTTP tests against real git.
+Today: 107 unit tests, 141 scenarios (144 `.snap` files in `tests/cli/scenarios/snapshots/`) and 19 HTTP tests against real git.
 
 ## `tests/cli/`: end-to-end scenarios
 

@@ -1,4 +1,5 @@
 pub mod cli;
+pub mod engine;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -590,7 +591,10 @@ pub fn mv(source: PathBuf, destination: PathBuf, force: bool) -> anyhow::Result<
     }
 
     let dest_already_tracked = index_entries.iter().any(|e| e.path == dest_rel);
-    let dest_exists_on_disk = Path::new(&dest_rel).exists();
+    // On a case-insensitive filesystem `docs/RULES.md` "exists" because it is `docs/rules.md`
+    // itself: a case-only rename, which git allows without `-f` (with `core.ignorecase`).
+    let case_only = !dest_already_tracked && crate::workspace::staging::engine::is_case_only_rename(&src_rel, &dest_rel);
+    let dest_exists_on_disk = !case_only && Path::new(&dest_rel).exists();
 
     if (dest_already_tracked || dest_exists_on_disk) && !force {
         anyhow::bail!(
@@ -606,8 +610,12 @@ pub fn mv(source: PathBuf, destination: PathBuf, force: bool) -> anyhow::Result<
         }
     }
 
-    fs::rename(&src_rel, &dest_rel)
-        .with_context(|| format!("failed to rename '{}' to '{}'", src_rel, dest_rel))?;
+    if case_only {
+        crate::workspace::staging::engine::rename_case_only(&src_rel, &dest_rel)?;
+    } else {
+        fs::rename(&src_rel, &dest_rel)
+            .with_context(|| format!("failed to rename '{}' to '{}'", src_rel, dest_rel))?;
+    }
 
     let mut parent = Path::new(&src_rel).parent();
     while let Some(p) = parent {

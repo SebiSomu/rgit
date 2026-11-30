@@ -77,6 +77,17 @@ fn rm_and_mv() {
 }
 
 #[test]
+fn mv_case_only_rename() {
+    // On Windows/NTFS and macOS `docs/RULES.md` already "exists" (it is `docs/rules.md`), so this
+    // checks the case-only path there; on Linux it is a plain rename. Same result either way.
+    let mut r = three_commits();
+    r.write("docs/rules.md", "rules\n").run("add docs/rules.md").run("commit -m 'add rules'");
+    r.run("mv docs/rules.md docs/RULES.md").run("ls-files -s docs").run("status --short");
+    r.run("mv src/lib.txt src/LIB.txt").run("commit -m 'case-only renames'").run("show --stat --format=%s HEAD");
+    assert_snapshot!(r.finish());
+}
+
+#[test]
 fn restore_and_reset() {
     let mut r = three_commits();
     r.write("a.txt", "dirty\n").run("restore a.txt").run("status --short");
